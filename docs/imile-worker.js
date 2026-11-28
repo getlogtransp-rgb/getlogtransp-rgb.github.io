@@ -305,6 +305,7 @@ function resolverAlvo(itens, tipo, valor) {
   return [...nomes][0];
 }
 const rotuloAlvo = (tipo, alvo) => tipo === 'cep' ? 'CEP ' + (alvo.length === 8 ? alvo.slice(0, 5) + '-' + alvo.slice(5) : alvo + '*') : tipo === 'end' ? 'END: ' + alvo : alvo;
+const rotuloPac = (tipo, v) => tipo === 'cep' ? 'CEP ' + (alvoCep(v).length === 8 ? alvoCep(v).slice(0, 5) + '-' + alvoCep(v).slice(5) : v) : tipo === 'end' ? 'END: ' + v : v;
 const limite10h = () => { // instante (ms) do último 10h de Brasília
   const b = brasilia(), d = Date.UTC(b.getUTCFullYear(), b.getUTCMonth(), b.getUTCDate(), HORA_ATUALIZACAO) + 3 * 3600e3;
   return Date.now() >= d ? d : d - 864e5;
@@ -391,13 +392,15 @@ async function trocar(env, ctx, b) {
   const tipo = b.tipo === 'cep' || b.tipo === 'end' ? b.tipo : 'seller';
   const seller = String(b.alvo ?? b.seller ?? '').trim(), motorista = String(b.motorista || '').trim();
   if (!seller || !motorista || seller.length > 160 || motorista.length > 120) return { ok: false, erro: 'Informe o seller, CEP ou endereço e o motorista.' };
-  if (tipo === 'cep' && ![5, 8].includes(alvoCep(seller).length)) return { ok: false, erro: 'Informe o CEP com 8 dígitos (ou os 5 primeiros, para a região).' };
+  const pacotes = Array.isArray(b.pacotes) ? [...new Set(b.pacotes.map((x) => String(x || '').trim()).filter(Boolean))].slice(0, 20000) : null;
+  if (pacotes && !pacotes.length) return { ok: false, erro: 'Nenhum pacote para trocar.' };
+  if (!pacotes && tipo === 'cep' && ![5, 8].includes(alvoCep(seller).length)) return { ok: false, erro: 'Informe o CEP com 8 dígitos (ou os 5 primeiros, para a região).' };
   const chave = 'ativo:' + tipo + ':' + (tipo === 'cep' ? alvoCep(seller) : norm(seller));
   if (await env.SESSAO.get(chave)) return { ok: false, erro: `O seller ${seller} já está sendo trocado. Aguarde terminar.` };
   await env.SESSAO.put(chave, '1', { expirationTtl: 7200 });
   const id = idNovo(), dia = hoje();
   const e = { id, dia, seller: tipo === 'seller' ? norm(seller) : tipo === 'cep' ? 'CEP ' + alvoCep(seller) : 'END: ' + norm(seller), motorista, hora: Date.now(), total: 0, feitos: 0, estado: 'andamento', msg: '', atualizado: Date.now(), usuario: String(b.usuario || '').slice(0, 80) };
-  const job = { id, dia, tipo, seller, motorista, chave, fase: 'resolver', rodada: 1, todos: [], antes: {}, falhas: {}, inicio: Date.now(), achados: 0 };
+  const job = { id, dia, tipo, seller, motorista, chave, pacotes: pacotes || undefined, fase: 'resolver', rodada: 1, todos: [], antes: {}, falhas: {}, inicio: Date.now(), achados: 0 };
   await Promise.all([hput(env, e), jput(env, job), env.SESSAO.put('tem_ativo', '1', { expirationTtl: TTL })]);
   ctx.waitUntil(avancarTroca(env, id, Date.now() + 25000, 6));
   return { ok: true, id };
@@ -434,6 +437,7 @@ async function avancarTroca(env, id, limite, jaUsadas = 0) {
   try {
     ctx.sessao = await sessao(env);
     const dest = () => job.destino;
+    const PS = job.pacotes ? new Set(job.pacotes) : null; // pacotes enviados pela planilha (a página só manda os números + o motorista)
     const certo = (x) => norm(x.d) === norm(dest().userName) || (x.dc && x.dc === dest().userCode);
     while (job.fase !== 'fim' && !parar && Date.now() < limite && ctx.n < orcamento(env)) {
       if (job.fase === 'resolver') {
@@ -443,22 +447,22 @@ async function avancarTroca(env, id, limite, jaUsadas = 0) {
         // lê as páginas em etapas (guarda só os pacotes do seller procurado)
         job.scan = job.scan || { prox: 0, paginas: 0, total: 0, refazer: [], itens: [] };
         const tipo = job.tipo || 'seller';
-        const terminou = await lerPaginas(ctx, job.scan, DIAS_TROCA, Math.max(1, Math.min(paginasPorEtapa(env), orcamento(env) - ctx.n - 4)), (x) => { if (job.rodada === 1 ? candidato(tipo, job.seller, x) : combina(tipo, job.nomeSeller, x)) job.scan.itens.push(x); });
+        const terminou = await lerPaginas(ctx, job.scan, DIAS_TROCA, Math.max(1, Math.min(paginasPorEtapa(env), orcamento(env) - ctx.n - 4)), (x) => { if (PS ? PS.has(x.w) : (job.rodada === 1 ? candidato(tipo, job.seller, x) : combina(tipo, job.nomeSeller, x))) job.scan.itens.push(x); });
         e.msg = terminou ? '' : `Lendo pacotes do IMILE: página ${Math.max(1, job.scan.prox - 1)} de ${job.scan.paginas || '?'}`;
         if (!terminou) { parar = true; e.atualizado = Date.now(); await salvar(true); break; }
         const itens = job.scan.itens; job.scan = null;
         if (job.rodada === 1) {
-          job.nomeSeller = resolverAlvo(itens, tipo, job.seller);
-          e.seller = rotuloAlvo(tipo, job.nomeSeller);
+          job.nomeSeller = PS ? job.seller : resolverAlvo(itens, tipo, job.seller);
+          e.seller = PS ? rotuloPac(tipo, job.seller) : rotuloAlvo(tipo, job.nomeSeller);
           const k2 = 'ativo:' + tipo + ':' + job.nomeSeller;
-          if (k2 !== job.chave) { if (await env.SESSAO.get(k2)) throw new Error(`O seller ${job.nomeSeller} já está sendo trocado. Aguarde terminar.`); await env.SESSAO.put(k2, '1', { expirationTtl: 7200 }); job.chave2 = k2; }
+          if (!PS && k2 !== job.chave) { if (await env.SESSAO.get(k2)) throw new Error(`O seller ${job.nomeSeller} já está sendo trocado. Aguarde terminar.`); await env.SESSAO.put(k2, '1', { expirationTtl: 7200 }); job.chave2 = k2; }
         }
-        const meus = [...new Map(itens.filter((x) => combina(tipo, job.nomeSeller, x)).map((x) => [x.id, x])).values()], atual = new Map(meus.map((x) => [x.w, x]));
+        const meus = [...new Map(itens.filter((x) => (PS ? PS.has(x.w) : combina(tipo, job.nomeSeller, x))).map((x) => [x.id, x])).values()], atual = new Map(meus.map((x) => [x.w, x]));
         for (const x of meus) if (!(x.w in job.antes) && (job.rodada === 1 || !certo(x))) { job.antes[x.w] = x.d; job.todos.push(x.w); if (job.rodada > 1) job.achados++; }
         const faltam = job.todos.filter((w) => !(atual.has(w) && certo(atual.get(w))));
         job.finais = {}; for (const w of job.todos) { const x = atual.get(w); job.finais[w] = x ? [x.d, certo(x) ? 'OK' : 'OUTRO'] : ['', 'FORA']; }
         job.feitos = job.todos.length - faltam.length;
-        e.seller = rotuloAlvo(tipo, job.nomeSeller); e.total = job.todos.length; e.feitos = job.feitos; e.atualizado = Date.now();
+        e.seller = PS ? rotuloPac(tipo, job.seller) : rotuloAlvo(tipo, job.nomeSeller); e.total = job.todos.length; e.feitos = job.feitos; e.atualizado = Date.now();
         if (!faltam.length || job.rodada > 3) { job.fase = 'fim'; break; }
         job.cancelar = faltam.filter((w) => atual.has(w)).map((w) => ({ id: atual.get(w).id, w }));
         job.pend = faltam.filter((w) => !atual.has(w));

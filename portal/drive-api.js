@@ -61,5 +61,8 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden){clearTimeo
 const listaVelha=()=>{try{const o=JSON.parse(localStorage.getItem(LKEY));return o&&Array.isArray(o.d)?o.d:[]}catch(e){return []}};
 const diaVelho=async x=>{const I=window.GL_IDB;if(!I)return null;const h=await I.lerDia(x.dia,null);return h?{json:h,lm:new Date(x.modificadoEm||Date.now()),sig:x.modificadoEm}:null};
 const colVelho=async d=>{const I=window.GL_IDB;return I?I.lerDia('col:'+d,null):null};
-window.GL_API={listaVelha,diaVelho,colVelho,listaCol,col,setToken:t=>{TOKEN=t||''},setBase:b=>{BASE=/^https:\/\/[\w.-]+(\/)?$/.test(b||'')?b.replace(/\/$/,''):''},lista,dia,geral,pool,ordem,verificar,assinar,estado,PASTA_COLETADOS:'https://drive.google.com/drive/folders/1ZiJ-SJaMvL_qJIiYQdLxZWVhR-2Aan_A'};
+// Base da Troca de motorista (planilha COLETA GERAL, aba WAYBILL): sellers, CEPs e endereços com nº de pacotes.
+const waybill=async force=>{const j=await get('fonte=waybill',force);return j&&j.ok&&j.dados?j.dados:null};
+const waybillPac=async(tipo,alvo)=>{const j=await get('fonte=waybill&tipo='+encodeURIComponent(tipo)+'&alvo='+encodeURIComponent(alvo),true);return j&&j.ok&&j.dados?j.dados.pacotes||[]:null};
+window.GL_API={waybillPac,waybill,listaVelha,diaVelho,colVelho,listaCol,col,setToken:t=>{TOKEN=t||''},setBase:b=>{BASE=/^https:\/\/[\w.-]+(\/)?$/.test(b||'')?b.replace(/\/$/,''):''},lista,dia,geral,pool,ordem,verificar,assinar,estado,PASTA_COLETADOS:'https://drive.google.com/drive/folders/1ZiJ-SJaMvL_qJIiYQdLxZWVhR-2Aan_A'};
 })();

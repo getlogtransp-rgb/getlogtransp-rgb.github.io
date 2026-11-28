@@ -634,10 +634,15 @@ ${blocoProgresso}${tabelaLog}</div>`;
     const t0 = performance.now(), PG = q('#tr-pg', raiz), nota = q('#tr-nm', raiz), seg = (ms) => (ms / 1000).toFixed(1).replace('.', ',') + ' s';
     let tipo = 'seller', cat = null;
     const LST = {}; // listas de CEP e de endereço (pedidas ao robô só quando a pessoa escolhe a opção)
-    const itensDe = (t) => (t === 'seller' ? (cat ? cat.sellers.map(([n, k]) => ({ v: n, x: k + ' pacote(s)' })) : []) : (LST[t] ? LST[t].map(([n, k]) => ({ v: t === 'cep' ? fmtCep(n) : n, x: k + ' pacote(s)' })) : []));
+    // Base: planilha COLETA GERAL (aba WAYBILL) do Drive. Sellers/CEPs/endereços saem dela; ao trocar, só vão ao robô os números dos pacotes + o motorista novo.
+    let WB = null; const WK = CK_CAT + '_wb', ch = { seller: 'sellers', cep: 'cep', end: 'end' };
+    const wbAplica = (d) => { if (!d || !d.sellers) return; WB = d; mostrarBarra = false; PG.hidden = true; nota.textContent = `${d.sellers.length} seller(s) · ${d.total} pacote(s) · planilha de ${d.dia}`; pintaLista(); };
+    const itensDe = (t) => (WB ? WB[ch[t]].map(([n, k]) => ({ v: t === 'cep' ? fmtCep(n) : n, x: k + ' pacote(s)' })) : t === 'seller' ? (cat ? cat.sellers.map(([n, k]) => ({ v: n, x: k + ' pacote(s)' })) : []) : (LST[t] ? LST[t].map(([n, k]) => ({ v: t === 'cep' ? fmtCep(n) : n, x: k + ' pacote(s)' })) : []));
     const pintaLista = () => cbS.set(itensDe(tipo));
     const aplica = (c) => { cat = c; cbM.set(c.motoristas.map((n) => ({ v: n }))); pintaLista(); };
-    let doCache = false;
+    let doCache = false, mostrarBarra = false;
+    try { wbAplica(JSON.parse(sessionStorage.getItem(WK))); } catch (e) { /* ok */ }
+    if (window.GL_API && GL_API.waybill) GL_API.waybill().then((d) => { if (!vivo() || !d) return; try { sessionStorage.setItem(WK, JSON.stringify(d)); } catch (e) { /* ok */ } wbAplica(d); }).catch(() => {});
     try { const g = JSON.parse(sessionStorage.getItem(CK_CAT)); if (g && g.sellers) { aplica(g); doCache = true; nota.textContent = `${g.sellers.length} seller(s) · ${g.motoristas.length} motorista(s) · abertos na hora`; } } catch (e) { /* sem cópia guardada */ }
     const carregaTipo = async (t, forcar) => {
       if (t === 'seller' || !ok) return;
@@ -657,7 +662,7 @@ ${blocoProgresso}${tabelaLog}</div>`;
       q('#tr-lb', raiz).textContent = TIPOS[tipo].nome; inS.placeholder = TIPOS[tipo].ph; inS.value = ''; F.classList.toggle('im-end', tipo === 'end');
       cbS.vazio(tipo === 'seller' ? 'Preparando a lista de sellers...' : 'Carregando a lista...'); pintaLista(); carregaTipo(tipo);
     };
-    let primeira = true, etaFim = 0, tick = null, mostrarBarra = !doCache, ultProg = { em: 0, desde: Date.now() };
+    mostrarBarra = mostrarBarra || (!doCache && !WB); let primeira = true, etaFim = 0, tick = null, ultProg = { em: 0, desde: Date.now() };
     const barra = (p) => { // p = progresso real informado pelo robô: { pct, eta, texto }
       PG.hidden = false;
       const pct = p ? Math.max(2, Math.min(99, Math.round(p.pct))) : 3;
@@ -688,7 +693,7 @@ ${blocoProgresso}${tabelaLog}</div>`;
       else { msg('A lista está demorando mais que o normal. Tente atualizar de novo em instantes.', 'err'); q('#tr-rf', raiz).classList.remove('gira'); }
     };
     carregar(0, false);
-    q('#tr-rf', raiz).onclick = () => { if (!ok) return; mostrarBarra = true; ultProg = { em: 0, desde: Date.now() }; q('#tr-rf', raiz).classList.add('gira'); msg(''); carregar(0, true); };
+    q('#tr-rf', raiz).onclick = () => { if (!ok) return; mostrarBarra = true; ultProg = { em: 0, desde: Date.now() }; q('#tr-rf', raiz).classList.add('gira'); msg(''); if (window.GL_API && GL_API.waybill) GL_API.waybill(true).then((d) => { if (vivo() && d) { try { sessionStorage.setItem(WK, JSON.stringify(d)); } catch (e) { /* ok */ } wbAplica(d); } }).catch(() => {}); carregar(0, true); };
     // ---- histórico do dia (vive no robô e aparece para todos); enquanto há troca em andamento, pede o avanço de cada uma ----
     let ultimo = [], timer = null;
     const desenha = (itens) => {
@@ -720,7 +725,17 @@ ${blocoProgresso}${tabelaLog}</div>`;
         return;
       }
       desarma(); B.disabled = true; msg('Enviando ao robô...');
-      const r = await robo({ acao: 'trocar', tipo, alvo: s, seller: s, motorista: m });
+      let pacotes;
+      if (WB) { // pacotes do seller/CEP/endereço escolhido, direto da planilha
+        const chave = tipo === 'cep' ? s.replace(/\D/g, '') : s;
+        if (WB[ch[tipo]].some(([n]) => n === chave)) {
+          msg('Buscando os pacotes na planilha...');
+          pacotes = await GL_API.waybillPac(tipo, chave);
+          if (!pacotes || !pacotes.length) { B.disabled = !ok; msg('Não consegui ler os pacotes na planilha. Tente de novo.', 'err'); return; }
+          msg('Enviando ao robô...');
+        }
+      }
+      const r = await robo({ acao: 'trocar', tipo, alvo: s, seller: s, motorista: m, pacotes });
       B.disabled = !ok;
       if (!r.ok) { msg(r.erro || 'Não consegui iniciar a troca.', 'err'); return; }
       msg('Troca iniciada. Acompanhe no histórico; você já pode trocar outra.', 'ok');
