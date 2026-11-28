@@ -86,3 +86,10 @@ function wbResumir_(f) {
     return { dia: (WB_NOME.exec(f.getName()) || []).slice(1, 4).join('.'), total: total, sellers: lista(S), cep: lista(C), end: lista(E), pac: P };
   } finally { if (tmp) DriveApp.getFileById(tmp.id).setTrashed(true); }
 }
+
+/** Teste manual (rodar no editor): mostra no registro quantos pacotes/sellers a planilha de hoje tem. Não altera nada. */
+function testeWaybill() {
+  var d = waybill_();
+  if (!d) { Logger.log('SEM PLANILHA na pasta ' + WB_PASTA_NOME); return; }
+  Logger.log('OK dia=' + d.dia + ' pacotes=' + d.total + ' sellers=' + d.sellers.length + ' ceps=' + d.cep.length + ' enderecos=' + d.end.length + ' | 1o seller=' + JSON.stringify(d.sellers[0]));
+}
