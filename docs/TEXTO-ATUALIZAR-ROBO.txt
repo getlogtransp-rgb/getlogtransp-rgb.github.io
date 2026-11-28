@@ -17,11 +17,11 @@ Abra https://dash.cloudflare.com . Se não estiver logado, entre com a conta da 
 2) COLOCAR O CÓDIGO NOVO
 Menu esquerdo > Compute (Workers) > Workers & Pages > clique no Worker "getlog-imile" > botão "Edit code". Clique dentro do editor, selecione tudo (Ctrl+A), apague, cole o CÓDIGO que está no final deste texto (inteiro) e clique em "Deploy". Confirme que aparece a mensagem de sucesso.
 
-3) PLANO PAGO (recomendado: US$ 5 por mês)
-O robô agora faz sozinho todo o trabalho pesado (listas, trocas, conferência) e o plano gratuito limita o processamento a 10 ms por pedido, que não aguenta listas grandes do IMILE. Menu esquerdo > Compute (Workers) > "Plans" (ou Workers & Pages > Plans) > escolha "Workers Paid" e confirme. Se pedir cartão ou pagamento, esse é o único passo que depende de mim: me peça e pare só nisso. Se eu recusar, pule o passo 4, siga os demais e me avise que ficou no gratuito.
+3) PLANO (o robô agora funciona no plano GRATUITO; o pago é opcional)
+O robô lê os pacotes em etapas curtas (no máximo 28 chamadas por execução) e por isso cabe no limite de 50 chamadas do plano gratuito do Cloudflare. O plano pago (US$ 5 por mês) é mais folgado e evita o limite de 10 ms de processamento por execução. Se a lista ou as trocas travarem no gratuito, ative o plano pago: menu esquerdo > Compute (Workers) > "Plans" > "Workers Paid" > confirme (se pedir cartão, é o único passo que depende de mim: me peça e pare só nisso). Se eu não pedir o plano pago, NÃO ative nada e siga para o passo 5.
 
-4) VARIÁVEL DO PLANO PAGO
-Worker getlog-imile > Settings > Variables and Secrets > "Add" > Type = Text (variável comum, NÃO Secret) ; Variable name = PLANO_PAGO ; Value = 1 > Deploy.
+4) VARIÁVEL DO PLANO PAGO (só se o plano pago foi ativado)
+Worker getlog-imile > Settings > Variables and Secrets > "Add" > Type = Text (variável comum, NÃO Secret) ; Variable name = PLANO_PAGO ; Value = 1 > Deploy. Se o plano pago NÃO foi ativado, NÃO crie essa variável (e, se ela já existir, apague-a).
 
 5) DESCOBRIR COMO É O LOGIN DO IMILE (janela anônima, para não mexer na sua sessão)
 a) Abra uma janela anônima do Chrome (Ctrl+Shift+N) e acesse https://ds.imile.com . Aperte F12 > aba "Network" (Rede) > marque "Preserve log" (Manter registro) > clique no filtro "Fetch/XHR".
@@ -66,7 +66,7 @@ Abra https://getlogbr.com.br/portal , entre como administrador (a senha do admin
 - robô atualizado: sim/não
 - plano pago ativo: sim/não
 - loginTeste: ok sim/não (e o campo "erro" se não)
-- quantos sellers e quantos motoristas apareceram nas listas
+- quantos sellers, CEPs, endereços e motoristas apareceram nas listas (ou a mensagem da tela, se a lista de CEP/Endereço vier vazia)
 - qualquer mensagem vermelha da tela (copie o texto)
 
 CÓDIGO DO WORKER (colar inteiro no passo 2):
@@ -76,7 +76,9 @@ CÓDIGO DO WORKER (colar inteiro no passo 2):
 // Segredos: TOKEN (o mesmo do portal), IMILE_USERCODE, IMILE_USER + IMILE_PASS (login automático) ou IMILE_TOKEN (sessão colada, vence). Binding KV: SESSAO. Cron: "* * * * *".
 // Login automático (variáveis de texto): IMILE_LOGIN_URL, IMILE_LOGIN_BODY (modelo JSON com {{USER}}, {{PASS}}, {{PASS_MD5}}, {{PASS_SHA256}}, {{PASS_B64}}),
 // IMILE_TOKEN_PATH (caminho do token na resposta, ex.: resultObject.accessToken, ou cookie:NOME), IMILE_LOGIN_HEADERS (JSON opcional), IMILE_TOKEN_TTL_MIN (padrão 360).
-// Ações (POST JSON): ping | lista | trocar | hist | chamar | autoGet | autoSet | desatribuirAgora | loginTeste
+// Ações (POST JSON): ping | lista | trocar | hist | avancar | chamar | autoGet | autoSet | desatribuirAgora | loginTeste
+// A lista de sellers/motoristas é atualizada 1 vez por dia (a partir das 10h, horário de Brasília) e depois só quando alguém clica em atualizar.
+// Plano gratuito: cada execução aceita no máx. 50 chamadas externas (inclui o KV); por isso a leitura dos pacotes e as trocas rodam em etapas curtas.
 const SITE = 'https://getlogbr.com.br';
 const BASE = 'https://ds.imile.com/';
 const HUB = 'S21074701';
@@ -100,7 +102,10 @@ const GETS = new Set(['detalhe', 'veiculos']);
 const RECURSOS = new Set(['LMOrderManage', 'DriverManageCenter']);
 const cors = { 'Access-Control-Allow-Origin': SITE, 'Vary': 'Origin' };
 const json = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { ...cors, 'content-type': 'application/json; charset=utf-8' } });
-const orcamento = (env) => (env.PLANO_PAGO ? 800 : 40); // chamadas ao IMILE por etapa (plano gratuito: máx. 50 por pedido)
+const orcamento = (env) => (env.PLANO_PAGO ? 800 : 28); // chamadas ao IMILE por etapa (plano gratuito: máx. 50 por execução, contando o KV)
+const paginasPorEtapa = (env) => (env.PLANO_PAGO ? 250 : 12); // páginas de pacotes lidas por etapa
+const HORA_ATUALIZACAO = 10; // lista de sellers/motoristas: atualização automática diária às 10h (Brasília)
+const limiteHist = (env) => (env.PLANO_PAGO ? 100 : 20); // linhas do histórico do dia lidas por vez
 const TTL = 172800; // histórico e tarefas somem em 2 dias (a tela mostra só o dia)
 
 export default {
@@ -115,7 +120,12 @@ export default {
       if (!env.SESSAO && b.acao !== 'chamar') return json({ ok: false, erro: 'KV "SESSAO" não está ligado ao robô.' });
       if (b.acao === 'lista') return json(await lista(env, ctx, b));
       if (b.acao === 'trocar') return json(await trocar(env, ctx, b));
-      if (b.acao === 'hist') return json(await hist(env, ctx));
+      if (b.acao === 'hist') return json(await hist(env));
+      if (b.acao === 'avancar') { // a tela pede 1 etapa por troca em andamento (cada pedido = uma execução, por causa do limite de chamadas)
+        const id = /^[a-z0-9]{6,24}$/.test(String(b.id || '')) ? String(b.id) : '';
+        ctx.waitUntil(id ? avancarTroca(env, id, Date.now() + 25000, 4) : avancarUma(env));
+        return json({ ok: true });
+      }
       if (b.acao === 'loginTeste') return json(await loginTeste(env));
       if (b.acao === 'autoGet') return json(await autoGet(env));
       if (b.acao === 'autoSet') { await env.SESSAO.put('auto', b.ligado ? '1' : '0'); return json(await autoGet(env)); }
@@ -133,9 +143,12 @@ export default {
       const t = new Date(ev.scheduledTime);
       let job = await lerJob(env);
       if (!job && t.getUTCHours() === 2 && t.getUTCMinutes() === 0 && (await env.SESSAO.get('auto')) === '1') job = novoJobDesat('AUTOMÁTICO');
-      if (job) { try { await etapaDesat({ env, sessao: await sessao(env), n: 0 }, job); } catch (e) { await fecharDesat(env, job, String(e.message || e)); } }
-      await continuarTrocas(env, ctx, 20000);
-      await atualizarCatalogo(env, false);
+      // uma tarefa pesada por execução (limite de chamadas do plano gratuito): desatribuição > trocas paradas > lista diária
+      if (job) { try { await etapaDesat({ env, sessao: await sessao(env), n: 0 }, job); } catch (e) { await fecharDesat(env, job, String(e.message || e)); } return; }
+      if (await env.SESSAO.get('tem_ativo')) { if (await avancarUma(env)) return; }
+      const cj = await lerJSON(env, 'cat_job');
+      if (!cj && desatualizado(await lerJSON(env, 'catalogo')) && !(await env.SESSAO.get('cat_pausa'))) await iniciarCatalogo(env, 'diario');
+      await etapaCatalogo(env, Date.now() + 20000);
     })());
   },
 };
@@ -288,38 +301,46 @@ async function acharMotorista(ctx, nome) {
 // ---------- leitura da lista de pacotes atribuídos (confere com o total informado; relê se "escorregar") ----------
 const CH_SELLER = /(consignor|seller|shipper|sender|customer|merchant|client|store|shop|vendor)/i;
 const CH_FORA = /(zip|code|phone|mobile|tel|mail|address|addr|city|province|district|street|id$|no$|date|time|type|count|status)/i;
+const CH_LADO = /(receiv|consignee|delivery|dest|buyer|recipient)/i; // lado do destinatário (não é o do seller)
+const CH_CEP_A = /(consignor|sender|shipper|seller|pickup|origin).*(zip|post)/i, CH_CEP_B = /zip|postcode|postal/i;
+const CH_END_A = /(consignor|sender|shipper|seller|pickup|origin).*addr/i, CH_END_B = /addr/i;
+const cepNorm = (v) => { const d = String(v ?? '').replace(/\D/g, ''); return d.length === 8 ? d : d.length === 7 ? '0' + d : ''; };
+const endNorm = (v) => norm(v).slice(0, 160);
+// Resumo de um pacote: id, waybill, motorista, seller(es), CEP(s) e endereço(s) do seller (só campos do lado do remetente)
 function compacto(x) {
-  const vs = [];
-  for (const k of Object.keys(x)) if (CH_SELLER.test(k) && !CH_FORA.test(k) && typeof x[k] === 'string' && x[k].trim()) vs.push(norm(x[k]));
-  return { id: x.id, w: String(x.waybillNo || ''), d: x.driverName || '', dc: x.driverCode || '', vs };
-}
-async function escanear(ctx, dias, prog) {
-  const par = Math.max(1, Number(ctx.env.ESCANEAR_PARALELO || 6));
-  let itens = [], total = 0;
-  for (let tent = 1; tent <= 3; tent++) {
-    const vistos = new Map();
-    const pegar = async (pagina) => {
-      const r = await api(ctx, 'emTransito', corpoLista(pagina, dias));
-      if (!r.ok) throw new Error('Não consegui listar os pacotes atribuídos: ' + r.motivo);
-      const ro = r.json.resultObject || {}, lista = ro.results || [];
-      for (const x of lista) if (x && x.id != null && !vistos.has(x.id)) vistos.set(x.id, compacto(x));
-      return { total: Number(ro.pagination?.totalResult || 0), n: lista.length };
-    };
-    const p1 = await pegar(1); // a 1ª página informa o total; as demais são lidas várias ao mesmo tempo
-    total = p1.total;
-    const paginas = p1.n >= 1000 ? Math.min(300, Math.max(1, Math.ceil(total / 1000))) : 1;
-    if (prog) prog(1, paginas, vistos.size);
-    if (paginas > 1) {
-      let prox = 2, feitas = 1;
-      await Promise.all(Array.from({ length: Math.min(par, paginas - 1) }, async () => {
-        while (prox <= paginas) { const pg = prox++; await pegar(pg); feitas++; if (prog) prog(feitas, paginas, vistos.size); }
-      }));
-    }
-    itens = [...vistos.values()];
-    if (itens.length >= total) return { itens, incompleto: false, paginas };
-    await pausa(500 * tent);
+  const vs = [], cp = [], en = [], cpB = [], enB = [];
+  for (const k of Object.keys(x)) {
+    const v = x[k];
+    if (typeof v !== 'string' && typeof v !== 'number') continue;
+    if (typeof v === 'string' && v.trim() && CH_SELLER.test(k) && !CH_FORA.test(k)) vs.push(norm(v));
+    if (CH_CEP_A.test(k)) { const c = cepNorm(v); if (c) cp.push(c); } else if (CH_CEP_B.test(k) && !CH_LADO.test(k)) { const c = cepNorm(v); if (c) cpB.push(c); }
+    if (typeof v === 'string' && v.trim()) { if (CH_END_A.test(k)) en.push(endNorm(v)); else if (CH_END_B.test(k) && !CH_LADO.test(k)) enB.push(endNorm(v)); }
   }
-  return { itens, incompleto: itens.length < total };
+  return { id: x.id, w: String(x.waybillNo || ''), d: x.driverName || '', dc: x.driverCode || '', vs, cp: cp.length ? [...new Set(cp)] : [...new Set(cpB)], en: en.length ? [...new Set(en)] : [...new Set(enB)] };
+}
+async function lerPaginas(ctx, st, dias, maxPag, onItem) {
+  const par = Math.max(1, Number(ctx.env.ESCANEAR_PARALELO || 6));
+  const pegar = async (pagina) => {
+    const r = await api(ctx, 'emTransito', corpoLista(pagina, dias));
+    if (!r.ok) throw new Error('Não consegui listar os pacotes atribuídos: ' + r.motivo);
+    const ro = r.json.resultObject || {}, lista = ro.results || [];
+    for (const x of lista) if (x && x.id != null) onItem(compacto(x));
+    return { total: Number(ro.pagination?.totalResult || 0), n: lista.length };
+  };
+  let usadas = 0;
+  if (!st.paginas) {
+    const r1 = await pegar(1);
+    usadas++;
+    st.total = r1.total; st.paginas = r1.n >= 1000 ? Math.min(300, Math.max(1, Math.ceil(r1.total / 1000))) : 1; st.prox = 2; st.refazer = [];
+  }
+  while ((st.prox <= st.paginas || st.refazer.length) && usadas < maxPag) {
+    const lote = [];
+    while (lote.length < par && usadas + lote.length < maxPag && (st.refazer.length || st.prox <= st.paginas)) lote.push(st.refazer.length ? st.refazer.shift() : st.prox++);
+    const rs = await Promise.allSettled(lote.map(pegar));
+    usadas += lote.length;
+    rs.forEach((r, i) => { if (r.status === 'rejected') { st.falhasN = (st.falhasN || 0) + 1; st.refazer.push(lote[i]); if (st.falhasN > 12) throw r.reason; } });
+  }
+  return st.prox > st.paginas && !st.refazer.length;
 }
 function escolherSeller(itens, seller) {
   const q = norm(seller), exato = new Set(), parcial = new Set();
@@ -329,47 +350,81 @@ function escolherSeller(itens, seller) {
   if (nomes.size > 1) throw new Error(`"${seller}" bate com mais de um seller: ${[...nomes].slice(0, 8).join('; ')}.`);
   return [...nomes][0];
 }
-
-// ---------- listas prontas (sellers e motoristas), atualizadas pelo robô em segundo plano ----------
-async function atualizarCatalogo(env, forcar) {
-  const antigo = await lerJSON(env, 'catalogo');
-  if (!forcar && antigo && Date.now() - antigo.em < 5 * 60000) return antigo;
-  if (!forcar && (await env.SESSAO.get('cat_lock'))) return antigo;
-  await env.SESSAO.put('cat_lock', '1', { expirationTtl: 120 });
-  const inicio = Date.now();
-  let ultimo = 0;
-  // Progresso real para a barra da tela (só quando ainda não existe lista pronta; depois a atualização é silenciosa)
-  const gravar = (o, forcarGravar) => {
-    if (antigo || (!forcarGravar && Date.now() - ultimo < 600)) return;
-    ultimo = Date.now();
-    env.SESSAO.put('cat_prog', JSON.stringify({ ...o, inicio, em: ultimo }), { expirationTtl: 300 }).catch(() => {});
-  };
+// Troca por seller, CEP ou endereço: o que é comparado em cada pacote
+const alvoCep = (v) => String(v || '').replace(/\D/g, '');
+function combina(tipo, alvo, x) { // alvo já resolvido
+  return tipo === 'cep' ? x.cp.some((c) => c.startsWith(alvo)) : tipo === 'end' ? x.en.includes(alvo) : x.vs.includes(alvo);
+}
+function candidato(tipo, valor, x) { // 1ª leitura: pacotes que podem ser o alvo digitado
+  const q = tipo === 'cep' ? alvoCep(valor) : norm(valor);
+  if (tipo === 'cep') return x.cp.some((c) => c.startsWith(q));
+  if (tipo === 'end') return x.en.some((a) => a === q || a.includes(q));
+  return x.vs.some((v) => v === q || v.includes(q) || (q.includes(v) && v.length > 3));
+}
+function resolverAlvo(itens, tipo, valor) {
+  if (tipo === 'seller') return escolherSeller(itens, valor);
+  if (tipo === 'cep') {
+    const d = alvoCep(valor);
+    if (d.length !== 8 && d.length !== 5) throw new Error('Informe o CEP com 8 dígitos (ou os 5 primeiros, para a região).');
+    if (!itens.some((x) => x.cp.some((c) => c.startsWith(d)))) throw new Error(`CEP ${valor} não encontrado entre os pacotes atribuídos.`);
+    return d;
+  }
+  const q = norm(valor), exato = new Set(), parcial = new Set();
+  for (const x of itens) for (const a of x.en) { if (a === q) exato.add(a); else if (a.includes(q)) parcial.add(a); }
+  const nomes = exato.size ? exato : parcial;
+  if (!nomes.size) throw new Error(`Endereço "${valor}" não encontrado entre os pacotes atribuídos.`);
+  if (nomes.size > 1) throw new Error(`"${valor}" bate com mais de um endereço: ${[...nomes].slice(0, 5).join(' | ')}.`);
+  return [...nomes][0];
+}
+const rotuloAlvo = (tipo, alvo) => tipo === 'cep' ? 'CEP ' + (alvo.length === 8 ? alvo.slice(0, 5) + '-' + alvo.slice(5) : alvo + '*') : tipo === 'end' ? 'END: ' + alvo : alvo;
+const limite10h = () => { // instante (ms) do último 10h de Brasília
+  const b = brasilia(), d = Date.UTC(b.getUTCFullYear(), b.getUTCMonth(), b.getUTCDate(), HORA_ATUALIZACAO) + 3 * 3600e3;
+  return Date.now() >= d ? d : d - 864e5;
+};
+const desatualizado = (cat) => !cat || cat.em < limite10h();
+const novoCatJob = (origem) => ({ origem, st: { prox: 0, paginas: 0, total: 0, refazer: [] }, cont: {}, contCep: {}, contEnd: {}, inicio: Date.now(), em: Date.now(), tentativas: 0, trava: 0 });
+async function iniciarCatalogo(env, origem) {
+  if (await lerJSON(env, 'cat_job')) return;
+  await env.SESSAO.put('cat_job', JSON.stringify(novoCatJob(origem)), { expirationTtl: 900 });
+  await env.SESSAO.delete('cat_erro');
+}
+const progressoCat = (job) => { // progresso real para a barra da tela
+  const st = job.st || {}, feitas = st.paginas ? Math.max(0, Math.min(st.paginas, st.prox - 1 - (st.refazer ? st.refazer.length : 0))) : 0, dec = (Date.now() - job.inicio) / 1000;
+  return { fase: 'lendo', feitas, paginas: st.paginas || 0, pct: st.paginas ? Math.min(95, Math.round(5 + 88 * (feitas / st.paginas))) : 4, eta: feitas > 0 ? Math.max(1, Math.round((dec / feitas) * (st.paginas - feitas)) + 1) : 0, texto: st.paginas ? `Lendo pacotes do IMILE: página ${feitas} de ${st.paginas}` : 'Conectando ao IMILE', em: job.em || job.inicio, inicio: job.inicio };
+};
+// Uma etapa da montagem da lista (cabe no limite de chamadas do plano gratuito; a tela/cron chamam de novo até terminar)
+async function etapaCatalogo(env, ate) {
+  const job = await lerJSON(env, 'cat_job');
+  if (!job || (job.trava && job.trava > Date.now())) return;
+  job.trava = Date.now() + 40000;
+  await env.SESSAO.put('cat_job', JSON.stringify(job), { expirationTtl: 900 });
+  const ctx = { env, sessao: null, n: 0 };
   try {
-    gravar({ fase: 'iniciando', pct: 3, eta: 0, texto: 'Conectando ao IMILE' }, true);
-    const ctx = { env, sessao: await sessao(env), n: 0 };
-    const nomes = new Map(), add = (n) => { const t = String(n || '').trim(), k = norm(t); if (k && !nomes.has(k)) nomes.set(k, t); };
-    const [scan, rotas, imile] = await Promise.all([
-      escanear(ctx, DIAS_TROCA, (feitas, paginas, qtd) => {
-        const dec = (Date.now() - inicio) / 1000, falta = Math.max(1, Math.round((dec / feitas) * (paginas - feitas)) + 1);
-        gravar({ fase: 'lendo', feitas, paginas, itens: qtd, pct: Math.min(88, Math.round(5 + 83 * (feitas / paginas))), eta: feitas >= paginas ? 1 : falta, texto: `Lendo pacotes do IMILE: página ${feitas} de ${paginas}` });
-      }),
-      nomesRotas(env).catch(() => []),
-      api(ctx, 'motorista', { ocCodeList: [HUB], keyword: 'GET', isDriver: 1 }).catch(() => ({ ok: false })),
-    ]);
-    gravar({ fase: 'montando', pct: 94, eta: 1, texto: 'Organizando sellers e motoristas' }, true);
-    const cont = new Map();
-    for (const x of scan.itens) for (const v of new Set(x.vs)) cont.set(v, (cont.get(v) || 0) + 1);
-    const sellers = [...cont.entries()].sort((a, b) => a[0].localeCompare(b[0]));
-    for (const n of rotas) add(n);
-    if (imile.ok) for (const m of imile.json.resultObject || []) add(m.userName);
-    const cat = { em: Date.now(), ms: Date.now() - inicio, sellers, motoristas: [...nomes.values()].sort((a, b) => a.localeCompare(b)) };
-    await env.SESSAO.put('catalogo', JSON.stringify(cat));
-    await env.SESSAO.delete('cat_prog');
-    return cat;
+    ctx.sessao = await sessao(env);
+    const maxPag = Math.max(1, Math.min(paginasPorEtapa(env), orcamento(env) - 8));
+    const fim = await lerPaginas(ctx, job.st, DIAS_TROCA, maxPag, (x) => { for (const v of new Set(x.vs)) job.cont[v] = (job.cont[v] || 0) + 1; for (const c of x.cp) job.contCep[c] = (job.contCep[c] || 0) + 1; for (const a of x.en) job.contEnd[a] = (job.contEnd[a] || 0) + 1; });
+    if (fim) {
+      const nomes = new Map(), add = (n) => { const t = String(n || '').trim(), k = norm(t); if (k && !nomes.has(k)) nomes.set(k, t); };
+      const [rotas, imile] = await Promise.all([nomesRotas(env).catch(() => []), api(ctx, 'motorista', { ocCodeList: [HUB], keyword: 'GET', isDriver: 1 }).catch(() => ({ ok: false }))]);
+      for (const n of rotas) add(n);
+      if (imile.ok) for (const m of imile.json.resultObject || []) add(m.userName);
+      const cat = { em: Date.now(), ms: Date.now() - job.inicio, sellers: Object.entries(job.cont).sort((a, b) => a[0].localeCompare(b[0])), motoristas: [...nomes.values()].sort((a, b) => a.localeCompare(b)) };
+      const ord = (o, max) => Object.entries(o).sort((a, b) => a[0].localeCompare(b[0])).slice(0, max);
+      await Promise.all([env.SESSAO.put('cat_cep', JSON.stringify({ em: cat.em, itens: ord(job.contCep, 8000) })), env.SESSAO.put('cat_end', JSON.stringify({ em: cat.em, itens: ord(job.contEnd, 8000) }))]);
+      await env.SESSAO.put('catalogo', JSON.stringify(cat));
+      await env.SESSAO.delete('cat_job');
+      return;
+    }
+    job.trava = 0; job.em = Date.now(); job.tentativas = 0;
+    await env.SESSAO.put('cat_job', JSON.stringify(job), { expirationTtl: 900 });
   } catch (e) {
-    await env.SESSAO.put('cat_erro', String(e.message || e).slice(0, 200), { expirationTtl: 600 });
-    return antigo;
-  } finally { await env.SESSAO.delete('cat_lock'); }
+    job.trava = 0; job.em = Date.now(); job.tentativas = (job.tentativas || 0) + 1;
+    if (job.tentativas >= 6) {
+      await env.SESSAO.put('cat_erro', String(e.message || e).slice(0, 200), { expirationTtl: 600 });
+      await env.SESSAO.put('cat_pausa', '1', { expirationTtl: 600 });
+      await env.SESSAO.delete('cat_job');
+    } else await env.SESSAO.put('cat_job', JSON.stringify(job), { expirationTtl: 900 });
+  }
 }
 // Nomes de motoristas da base de Rotas (o portal informa o endereço/token da Rotas uma vez; o robô busca e guarda por 6 h)
 async function nomesRotas(env) {
@@ -390,45 +445,54 @@ async function lista(env, ctx, b) {
     const atual = await lerJSON(env, 'rotas_cfg');
     if (!atual || atual.url !== b.rotas.url || atual.token !== b.rotas.token) await env.SESSAO.put('rotas_cfg', JSON.stringify({ url: b.rotas.url, token: b.rotas.token }));
   }
+  if (b.tipo === 'cep' || b.tipo === 'end') { const l = await lerJSON(env, b.tipo === 'cep' ? 'cat_cep' : 'cat_end'); return l ? { ok: true, tipo: b.tipo, em: l.em, itens: l.itens } : { ok: true, tipo: b.tipo, vazio: true }; }
   const cat = await lerJSON(env, 'catalogo');
-  if (!cat || Date.now() - cat.em > 5 * 60000) ctx.waitUntil(atualizarCatalogo(env, false)); // o cadeado evita montagens em paralelo
-  return cat ? { ok: true, em: cat.em, ms: cat.ms, sellers: cat.sellers, motoristas: cat.motoristas } : { ok: true, vazio: true, progresso: await lerJSON(env, 'cat_prog'), erro: await env.SESSAO.get('cat_erro') };
+  let job = await lerJSON(env, 'cat_job');
+  const pedido = b.atualizar === true && (!cat || Date.now() - cat.em > 15000); // botão "atualizar" da tela
+  if (!job && (pedido || (desatualizado(cat) && !(await env.SESSAO.get('cat_pausa'))))) { await iniciarCatalogo(env, pedido ? 'manual' : 'auto'); job = await lerJSON(env, 'cat_job'); }
+  if (job) ctx.waitUntil(etapaCatalogo(env, Date.now() + 25000)); // cada consulta da tela empurra a montagem uma etapa
+  const progresso = job ? progressoCat(job) : null;
+  if (cat) return { ok: true, em: cat.em, ms: cat.ms, sellers: cat.sellers, motoristas: cat.motoristas, atualizando: !!job, progresso };
+  return { ok: true, vazio: true, progresso, erro: await env.SESSAO.get('cat_erro') };
 }
 async function lerJSON(env, k) { try { const v = await env.SESSAO.get(k); return v ? JSON.parse(v) : null; } catch (e) { return null; } }
 
 // ---------- troca de motorista por seller (tarefa em etapas; roda no robô; o portal só acompanha) ----------
 const idNovo = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 async function trocar(env, ctx, b) {
-  const seller = String(b.seller || '').trim(), motorista = String(b.motorista || '').trim();
-  if (!seller || !motorista || seller.length > 120 || motorista.length > 120) return { ok: false, erro: 'Informe o seller e o motorista.' };
-  const ativos = (await listarHist(env)).filter((e) => e.estado === 'andamento' && norm(e.seller) === norm(seller));
-  if (ativos.length) return { ok: false, erro: `O seller ${seller} já está sendo trocado. Aguarde terminar.` };
+  const tipo = b.tipo === 'cep' || b.tipo === 'end' ? b.tipo : 'seller';
+  const seller = String(b.alvo ?? b.seller ?? '').trim(), motorista = String(b.motorista || '').trim();
+  if (!seller || !motorista || seller.length > 160 || motorista.length > 120) return { ok: false, erro: 'Informe o seller, CEP ou endereço e o motorista.' };
+  if (tipo === 'cep' && ![5, 8].includes(alvoCep(seller).length)) return { ok: false, erro: 'Informe o CEP com 8 dígitos (ou os 5 primeiros, para a região).' };
+  const chave = 'ativo:' + tipo + ':' + (tipo === 'cep' ? alvoCep(seller) : norm(seller));
+  if (await env.SESSAO.get(chave)) return { ok: false, erro: `O seller ${seller} já está sendo trocado. Aguarde terminar.` };
+  await env.SESSAO.put(chave, '1', { expirationTtl: 7200 });
   const id = idNovo(), dia = hoje();
-  const e = { id, dia, seller: norm(seller), motorista, hora: Date.now(), total: 0, feitos: 0, estado: 'andamento', msg: '', atualizado: Date.now(), usuario: String(b.usuario || '').slice(0, 80) };
-  const job = { id, dia, seller, motorista, fase: 'resolver', rodada: 1, todos: [], antes: {}, falhas: {}, inicio: Date.now(), achados: 0 };
+  const e = { id, dia, seller: tipo === 'seller' ? norm(seller) : tipo === 'cep' ? 'CEP ' + alvoCep(seller) : 'END: ' + norm(seller), motorista, hora: Date.now(), total: 0, feitos: 0, estado: 'andamento', msg: '', atualizado: Date.now(), usuario: String(b.usuario || '').slice(0, 80) };
+  const job = { id, dia, tipo, seller, motorista, chave, fase: 'resolver', rodada: 1, todos: [], antes: {}, falhas: {}, inicio: Date.now(), achados: 0 };
   await Promise.all([hput(env, e), jput(env, job), env.SESSAO.put('tem_ativo', '1', { expirationTtl: TTL })]);
-  ctx.waitUntil(avancarTroca(env, id, Date.now() + 25000));
+  ctx.waitUntil(avancarTroca(env, id, Date.now() + 25000, 6));
   return { ok: true, id };
 }
 const hput = (env, e) => env.SESSAO.put('h:' + e.dia + ':' + e.id, JSON.stringify(e), { expirationTtl: TTL });
 const jput = (env, j) => env.SESSAO.put('j:' + j.id, JSON.stringify(j), { expirationTtl: TTL });
 async function listarHist(env) {
   const l = await env.SESSAO.list({ prefix: 'h:' + hoje() + ':' });
-  const out = await Promise.all(l.keys.slice(-40).map((k) => lerJSON(env, k.name)));
+  const out = await Promise.all(l.keys.slice(-limiteHist(env)).map((k) => lerJSON(env, k.name)));
   return out.filter(Boolean).sort((a, b) => b.hora - a.hora);
 }
-async function hist(env, ctx) {
+async function hist(env) { // só lê (rápido); quem avança as trocas é a ação "avancar" (execução separada, por causa do limite de chamadas)
   const lista = await listarHist(env);
-  for (const e of lista) if (e.estado === 'andamento' && Date.now() - e.atualizado > 20000) ctx.waitUntil(avancarTroca(env, e.id, Date.now() + 25000));
   return { ok: true, itens: lista.map((e) => ({ id: e.id, seller: e.seller, motorista: e.motorista, hora: e.hora, estado: e.estado, pct: e.total ? Math.min(100, Math.floor((e.feitos / e.total) * 100)) : e.estado === 'concluido' ? 100 : 0, total: e.total, msg: e.msg })) };
 }
-async function continuarTrocas(env, ctx, ms) {
-  if (!(await env.SESSAO.get('tem_ativo'))) return;
-  const ativas = (await listarHist(env)).filter((e) => e.estado === 'andamento' && Date.now() - e.atualizado > 20000);
-  if (!ativas.length) { if (!(await listarHist(env)).some((e) => e.estado === 'andamento')) await env.SESSAO.delete('tem_ativo'); return; }
-  await Promise.all(ativas.map((e) => avancarTroca(env, e.id, Date.now() + ms)));
+// Avança UMA troca parada (a mais antiga); chamada pela tela enquanto há trocas em andamento e pelo cron. Devolve true se avançou alguma.
+async function avancarUma(env) {
+  const parada = (await listarHist(env)).filter((e) => e.estado === 'andamento' && Date.now() - e.atualizado > 2500).sort((a, b) => a.atualizado - b.atualizado)[0];
+  if (!parada) { if (!(await listarHist(env)).some((e) => e.estado === 'andamento')) await env.SESSAO.delete('tem_ativo'); return false; }
+  await avancarTroca(env, parada.id, Date.now() + 25000, 14);
+  return true;
 }
-async function avancarTroca(env, id, limite) {
+async function avancarTroca(env, id, limite, jaUsadas = 0) {
   const job = await lerJSON(env, 'j:' + id);
   if (!job || job.fase === 'fim') return;
   if (job.trava && job.trava > Date.now()) return; // outra execução já está cuidando
@@ -436,29 +500,42 @@ async function avancarTroca(env, id, limite) {
   await jput(env, job);
   const e = await lerJSON(env, 'h:' + job.dia + ':' + id);
   if (!e) return;
-  const ctx = { env, sessao: null, n: 0 };
+  const ctx = { env, sessao: null, n: jaUsadas }; // jaUsadas = chamadas já gastas nesta execução (KV) para respeitar o limite
+  let ult = 0, parar = false;
+  const salvar = async (forcar) => { if (!forcar && Date.now() - ult < 3000) return; ult = Date.now(); await Promise.all([hput(env, e), jput(env, job)]); };
   try {
     ctx.sessao = await sessao(env);
     const dest = () => job.destino;
     const certo = (x) => norm(x.d) === norm(dest().userName) || (x.dc && x.dc === dest().userCode);
-    while (job.fase !== 'fim' && Date.now() < limite && ctx.n < orcamento(env) + 60) {
+    while (job.fase !== 'fim' && !parar && Date.now() < limite && ctx.n < orcamento(env)) {
       if (job.fase === 'resolver') {
         job.destino = await acharMotorista(ctx, job.motorista);
         e.motorista = job.destino.userName; job.fase = 'listar';
       } else if (job.fase === 'listar') {
-        const { itens } = await escanear(ctx, DIAS_TROCA);
-        if (job.rodada === 1) job.nomeSeller = escolherSeller(itens, job.seller);
-        const meus = itens.filter((x) => x.vs.includes(job.nomeSeller)), atual = new Map(meus.map((x) => [x.w, x]));
+        // lê as páginas em etapas (guarda só os pacotes do seller procurado)
+        job.scan = job.scan || { prox: 0, paginas: 0, total: 0, refazer: [], itens: [] };
+        const tipo = job.tipo || 'seller';
+        const terminou = await lerPaginas(ctx, job.scan, DIAS_TROCA, Math.max(1, Math.min(paginasPorEtapa(env), orcamento(env) - ctx.n - 4)), (x) => { if (job.rodada === 1 ? candidato(tipo, job.seller, x) : combina(tipo, job.nomeSeller, x)) job.scan.itens.push(x); });
+        e.msg = terminou ? '' : `Lendo pacotes do IMILE: página ${Math.max(1, job.scan.prox - 1)} de ${job.scan.paginas || '?'}`;
+        if (!terminou) { parar = true; e.atualizado = Date.now(); await salvar(true); break; }
+        const itens = job.scan.itens; job.scan = null;
+        if (job.rodada === 1) {
+          job.nomeSeller = resolverAlvo(itens, tipo, job.seller);
+          e.seller = rotuloAlvo(tipo, job.nomeSeller);
+          const k2 = 'ativo:' + tipo + ':' + job.nomeSeller;
+          if (k2 !== job.chave) { if (await env.SESSAO.get(k2)) throw new Error(`O seller ${job.nomeSeller} já está sendo trocado. Aguarde terminar.`); await env.SESSAO.put(k2, '1', { expirationTtl: 7200 }); job.chave2 = k2; }
+        }
+        const meus = [...new Map(itens.filter((x) => combina(tipo, job.nomeSeller, x)).map((x) => [x.id, x])).values()], atual = new Map(meus.map((x) => [x.w, x]));
         for (const x of meus) if (!(x.w in job.antes) && (job.rodada === 1 || !certo(x))) { job.antes[x.w] = x.d; job.todos.push(x.w); if (job.rodada > 1) job.achados++; }
         const faltam = job.todos.filter((w) => !(atual.has(w) && certo(atual.get(w))));
         job.finais = {}; for (const w of job.todos) { const x = atual.get(w); job.finais[w] = x ? [x.d, certo(x) ? 'OK' : 'OUTRO'] : ['', 'FORA']; }
         job.feitos = job.todos.length - faltam.length;
-        e.seller = job.nomeSeller; e.total = job.todos.length; e.feitos = job.feitos; e.atualizado = Date.now();
+        e.seller = rotuloAlvo(tipo, job.nomeSeller); e.total = job.todos.length; e.feitos = job.feitos; e.atualizado = Date.now();
         if (!faltam.length || job.rodada > 3) { job.fase = 'fim'; break; }
         job.cancelar = faltam.filter((w) => atual.has(w)).map((w) => ({ id: atual.get(w).id, w }));
         job.pend = faltam.filter((w) => !atual.has(w));
         job.ci = 0; job.ind = []; job.ik = 0; job.atribuir = []; job.ak = 0; job.fase = 'cancelar';
-        await hput(env, e); await jput(env, job);
+        await salvar(true);
       } else if (job.fase === 'cancelar') {
         if (job.ind.length) {
           const g = job.ind.slice(job.ik, job.ik + 10);
@@ -473,7 +550,7 @@ async function avancarTroca(env, id, limite) {
           if (r.ok) job.atribuir.push(...lote.map((x) => x.w)); else job.ind = lote;
           job.ci += 200;
         }
-        e.atualizado = Date.now(); await hput(env, e); await jput(env, job);
+        e.atualizado = Date.now(); await salvar(false);
       } else if (job.fase === 'atribuir') {
         if (job.ak >= job.atribuir.length) { job.rodada++; job.fase = 'listar'; await pausa(1500); continue; }
         const q = job.atribuir.slice(job.ak, job.ak + 300);
@@ -483,7 +560,7 @@ async function avancarTroca(env, id, limite) {
           pickupCode: job.destino.userCode, pickupName: job.destino.userName, stationCode: HUB, stationName: ESTACAO,
         });
         job.erroAtrib = r.ok ? '' : r.motivo; job.ak += 300;
-        e.feitos = Math.min(e.total, (job.feitos || 0) + Math.min(job.ak, job.atribuir.length)); e.atualizado = Date.now(); await hput(env, e); await jput(env, job);
+        e.feitos = Math.min(e.total, (job.feitos || 0) + Math.min(job.ak, job.atribuir.length)); e.atualizado = Date.now(); await salvar(false);
       }
     }
     if (job.fase === 'fim') {
@@ -499,6 +576,7 @@ async function avancarTroca(env, id, limite) {
     else { job.fase = 'fim'; e.estado = 'erro'; e.msg = m.slice(0, 200); }
   }
   e.atualizado = Date.now(); job.trava = 0;
+  if (job.fase === 'fim') { await env.SESSAO.delete(job.chave); if (job.chave2) await env.SESSAO.delete(job.chave2); }
   await Promise.all([hput(env, e), jput(env, job)]);
 }
 

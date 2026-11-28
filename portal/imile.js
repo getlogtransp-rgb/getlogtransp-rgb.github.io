@@ -569,7 +569,8 @@ ${blocoProgresso}${tabelaLog}</div>`;
   };
 
   // Lista suspensa com busca (aparece ao clicar; filtra ao digitar; setas + Enter; Esc fecha)
-  const combo = (input, extra) => {
+  const combo = (input, extra0) => {
+    const extra = extra0 || {};
     const wrap = document.createElement('div');
     wrap.className = 'im-cb';
     input.parentNode.insertBefore(wrap, input);
@@ -609,29 +610,55 @@ ${blocoProgresso}${tabelaLog}</div>`;
       } else if (e.key === 'Enter' && !dd.hidden && ativo >= 0) { e.preventDefault(); escolhe(ativo); }
     });
     input.addEventListener('blur', () => setTimeout(fecha, 120));
-    return { set(l) { itens = l; if (!dd.hidden) desenha(); } };
+    return { set(l) { itens = l; if (!dd.hidden) desenha(); }, vazio(t) { extra.vazio = t; if (!dd.hidden && !itens.length) desenha(); } };
   };
   // Troca de motorista: escolher seller + motorista e trocar. Listas, troca e conferência ficam no robô;
   // a página só pede a lista pronta, manda "trocar" e mostra o histórico do dia.
   const CK_CAT = 'getlog_im_cat';
   const hh = (ms) => new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
   const statusTxt = (e) => (e.estado === 'concluido' ? '100%' : e.estado === 'andamento' ? `${e.pct}% (trocando)` : e.estado === 'erro' ? `Erro: ${e.msg || 'falhou'}` : `${e.pct}%${e.msg ? ' — ' + e.msg : ''}`);
+  const TIPOS = { seller: { nome: 'Seller', ph: 'Escolher seller', plural: 'seller' }, cep: { nome: 'CEP', ph: 'Escolher ou digitar o CEP', plural: 'CEP' }, end: { nome: 'Endereço', ph: 'Escolher ou digitar o endereço', plural: 'endereço' } };
+  const fmtCep = (c) => (/^\d{8}$/.test(c) ? c.slice(0, 5) + '-' + c.slice(5) : c);
+  const SETA = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v6h-6"/></svg>';
   const montarSeller = (raiz) => {
     const ok = !!(CF.url && CF.token);
-    raiz.innerHTML = `<div class="box im-troca">${aviso(ok)}<form id="im-sf" class="im-linha"><div class="field"><label for="tr-s">Seller</label><input id="tr-s" required maxlength="120" autocomplete="off" placeholder="Escolher seller"></div><div class="field"><label for="tr-m">Novo motorista</label><input id="tr-m" required maxlength="120" autocomplete="off" placeholder="Escolher motorista"></div><button class="btn btn-primary im-bt" id="tr-b"${ok ? '' : ' disabled'}>Trocar motorista</button></form><p class="msg" id="tr-r" aria-live="polite"></p>
-<div class="im-pg" id="tr-pg" hidden><div class="im-pg-top"><b>Preparando as listas</b><span class="im-pg-pc">0%</span></div><div class="im-pg-bar" role="progressbar" aria-label="Preparando as listas" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i class="im-pg-fill"></i></div><div class="im-pg-txt">Conectando ao robô...</div></div>
-<p class="hint im-nota" id="tr-nm"></p></div>
+    raiz.innerHTML = `<div class="box im-troca">${aviso(ok)}<form id="im-sf" class="im-linha"><div class="field im-f1"><div class="im-lab"><label for="tr-s" id="tr-lb">Seller</label><div class="im-tipos" role="group" aria-label="Trocar por"><button type="button" class="im-chip on" data-tipo="seller" aria-pressed="true">Seller</button><button type="button" class="im-chip" data-tipo="cep" aria-pressed="false">CEP</button><button type="button" class="im-chip" data-tipo="end" aria-pressed="false">Endereço</button></div></div><input id="tr-s" required maxlength="160" autocomplete="off" placeholder="Escolher seller"></div><div class="field"><label for="tr-m">Novo motorista</label><input id="tr-m" required maxlength="120" autocomplete="off" placeholder="Escolher motorista"></div><button class="btn btn-primary im-bt" id="tr-b"${ok ? '' : ' disabled'}>Trocar motorista</button></form><p class="msg" id="tr-r" aria-live="polite"></p>
+<div class="im-pg" id="tr-pg" hidden><div class="im-pg-top"><b>Atualizando as listas</b><span class="im-pg-pc">0%</span></div><div class="im-pg-bar" role="progressbar" aria-label="Atualizando as listas" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i class="im-pg-fill"></i></div><div class="im-pg-txt">Conectando ao robô...</div></div>
+<p class="hint im-nota"><span id="tr-nm"></span><button type="button" class="im-rf" id="tr-rf" title="Atualizar a lista agora (ela atualiza sozinha 1 vez por dia, às 10h)" aria-label="Atualizar a lista de sellers, CEPs e endereços"${ok ? '' : ' disabled'}>${SETA}</button></p></div>
 <div class="box im-hist"><div class="box-head"><div><h3>Histórico de hoje</h3></div><button type="button" class="btn btn-ghost btn-sm" id="tr-x" disabled>Baixar (Excel)</button></div><div id="tr-h"><p class="hint">Carregando...</p></div></div>`;
-    const R = q('#tr-r', raiz), B = q('#tr-b', raiz), vivo = () => document.body.contains(raiz);
+    const R = q('#tr-r', raiz), B = q('#tr-b', raiz), F = q('#im-sf', raiz), vivo = () => document.body.contains(raiz);
     const msg = (t, tipo) => { R.className = 'msg' + (tipo ? ' ' + tipo : ''); R.textContent = t || ''; };
-    const cbS = combo(q('#tr-s', raiz), { vazio: 'Preparando a lista de sellers...' }), cbM = combo(q('#tr-m', raiz), { vazio: 'Preparando a lista de motoristas...' });
-    // listas prontas: abrem na hora da cópia guardada; o robô atualiza em segundo plano e, na 1ª vez, mostra o progresso real
+    const inS = q('#tr-s', raiz), cbS = combo(inS, { vazio: 'Preparando a lista de sellers...' }), cbM = combo(q('#tr-m', raiz), { vazio: 'Preparando a lista de motoristas...' });
+    const rotas = A.CFG.rotasUrl && A.CFG.rotasToken ? { url: A.CFG.rotasUrl, token: A.CFG.rotasToken } : undefined;
+    // ---- listas prontas (vêm do robô): abrem na hora da cópia guardada; atualizam 1 vez por dia (10h) ou pelo ícone ↻ ----
     const t0 = performance.now(), PG = q('#tr-pg', raiz), nota = q('#tr-nm', raiz), seg = (ms) => (ms / 1000).toFixed(1).replace('.', ',') + ' s';
-    const aplica = (c) => { cbS.set(c.sellers.map(([n, k]) => ({ v: n, x: k + ' pacote(s)' }))); cbM.set(c.motoristas.map((n) => ({ v: n }))); };
+    let tipo = 'seller', cat = null;
+    const LST = {}; // listas de CEP e de endereço (pedidas ao robô só quando a pessoa escolhe a opção)
+    const itensDe = (t) => (t === 'seller' ? (cat ? cat.sellers.map(([n, k]) => ({ v: n, x: k + ' pacote(s)' })) : []) : (LST[t] ? LST[t].map(([n, k]) => ({ v: t === 'cep' ? fmtCep(n) : n, x: k + ' pacote(s)' })) : []));
+    const pintaLista = () => cbS.set(itensDe(tipo));
+    const aplica = (c) => { cat = c; cbM.set(c.motoristas.map((n) => ({ v: n }))); pintaLista(); };
     let doCache = false;
-    try { const g = JSON.parse(sessionStorage.getItem(CK_CAT)); if (g && g.sellers) { aplica(g); doCache = true; nota.textContent = `${g.sellers.length} seller(s) · ${g.motoristas.length} motorista(s) · abertos na hora (atualizando...)`; } } catch (e) { /* sem cópia guardada */ }
-    let etaFim = 0, tick = null;
-    const barra = (p) => { // p = progresso informado pelo robô: { pct, eta, texto }
+    try { const g = JSON.parse(sessionStorage.getItem(CK_CAT)); if (g && g.sellers) { aplica(g); doCache = true; nota.textContent = `${g.sellers.length} seller(s) · ${g.motoristas.length} motorista(s) · abertos na hora`; } } catch (e) { /* sem cópia guardada */ }
+    const carregaTipo = async (t, forcar) => {
+      if (t === 'seller' || !ok) return;
+      if (!forcar && !LST[t]) { try { const g = JSON.parse(sessionStorage.getItem(CK_CAT + '_' + t)); if (g) LST[t] = g; } catch (e) { /* ok */ } if (LST[t]) pintaLista(); }
+      const c = await robo({ acao: 'lista', tipo: t });
+      if (!vivo() || tipo !== t) return;
+      if (c.ok && Array.isArray(c.itens)) {
+        LST[t] = c.itens; try { sessionStorage.setItem(CK_CAT + '_' + t, JSON.stringify(c.itens)); } catch (e) { /* ok */ }
+        cbS.vazio(c.itens.length ? '' : `O IMILE não informou ${t === 'cep' ? 'o CEP' : 'o endereço'} do seller nos pacotes. Você pode digitar mesmo assim.`); pintaLista();
+      } else if (c.ok && c.vazio) { cbS.vazio('A lista ainda está sendo preparada. Aguarde a barra terminar ou digite.'); }
+      else if (c.ok) { cbS.vazio('Esta opção precisa do robô atualizado (texto TEXTO-ATUALIZAR-ROBO).'); }
+    };
+    q('.im-tipos', raiz).onclick = (e) => {
+      const bt = e.target.closest('.im-chip'); if (!bt || bt.dataset.tipo === tipo) return;
+      tipo = bt.dataset.tipo; desarma(); msg('');
+      raiz.querySelectorAll('.im-chip').forEach((x) => { const on = x === bt; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); });
+      q('#tr-lb', raiz).textContent = TIPOS[tipo].nome; inS.placeholder = TIPOS[tipo].ph; inS.value = ''; F.classList.toggle('im-end', tipo === 'end');
+      cbS.vazio(tipo === 'seller' ? 'Preparando a lista de sellers...' : 'Carregando a lista...'); pintaLista(); carregaTipo(tipo);
+    };
+    let primeira = true, etaFim = 0, tick = null, mostrarBarra = !doCache, ultProg = { em: 0, desde: Date.now() };
+    const barra = (p) => { // p = progresso real informado pelo robô: { pct, eta, texto }
       PG.hidden = false;
       const pct = p ? Math.max(2, Math.min(99, Math.round(p.pct))) : 3;
       q('.im-pg-pc', PG).textContent = pct + '%'; q('.im-pg-fill', PG).style.width = pct + '%'; q('.im-pg-bar', PG).setAttribute('aria-valuenow', pct);
@@ -641,55 +668,63 @@ ${blocoProgresso}${tabelaLog}</div>`;
       pinta(); clearInterval(tick); tick = setInterval(() => { if (!vivo()) clearInterval(tick); else pinta(); }, 500);
     };
     const fim = () => { clearInterval(tick); q('.im-pg-pc', PG).textContent = '100%'; q('.im-pg-fill', PG).style.width = '100%'; setTimeout(() => { PG.hidden = true; }, 500); };
-    const carregar = async (tent) => {
+    const hm = (ms) => new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    const carregar = async (tent, atualizar) => {
       if (!ok || !vivo()) return;
-      const c = await robo({ acao: 'lista', rotas: A.CFG.rotasUrl && A.CFG.rotasToken ? { url: A.CFG.rotasUrl, token: A.CFG.rotasToken } : undefined });
-      if (c.ok && !c.vazio) {
-        aplica(c); try { sessionStorage.setItem(CK_CAT, JSON.stringify(c)); } catch (e) { /* ok */ }
+      const c = await robo({ acao: 'lista', rotas, atualizar: atualizar || undefined });
+      if (c.ok && !c.vazio && (!cat || c.em !== cat.em)) { aplica(c); try { sessionStorage.setItem(CK_CAT, JSON.stringify(c)); } catch (e) { /* ok */ } if (tipo !== 'seller') carregaTipo(tipo, true); }
+      if (c.ok && !c.vazio && !c.atualizando) {
         if (!PG.hidden) fim();
-        nota.textContent = `${c.sellers.length} seller(s) · ${c.motoristas.length} motorista(s) · ${doCache ? 'atualizados' : 'prontos'} em ${seg(performance.now() - t0)}`;
+        const dia = new Date(c.em).toDateString() === new Date().toDateString() ? 'hoje' : new Date(c.em).toLocaleDateString('pt-BR');
+        nota.textContent = `${c.sellers.length} seller(s) · ${c.motoristas.length} motorista(s) · atualizado ${dia} às ${hm(c.em)}${doCache || !primeira ? '' : ` (pronto em ${seg(performance.now() - t0)})`}`; primeira = false;
+        q('#tr-rf', raiz).classList.remove('gira'); msg(R.className.includes('err') && /lista|robô/.test(R.textContent) ? '' : R.textContent, R.className.includes('ok') ? 'ok' : '');
         return;
       }
       if (c.erro === 'ação') { msg('O robô do Cloudflare está na versão antiga: rode o texto TEXTO-ATUALIZAR-ROBO para atualizá-lo.', 'err'); return; }
-      if (c.erro && tent >= 3) msg('O robô ainda não montou a lista: ' + c.erro, 'err');
-      if (!doCache) barra(c.progresso || null);
-      if (tent < 90) setTimeout(() => carregar(tent + 1), 1000);
+      if (c.erro && tent >= 3) { msg('O robô não conseguiu montar a lista: ' + c.erro, 'err'); q('#tr-rf', raiz).classList.remove('gira'); return; }
+      if (c.progresso) { if (c.progresso.em !== ultProg.em) ultProg = { em: c.progresso.em, desde: Date.now() }; else if (Date.now() - ultProg.desde > 30000) { msg('A leitura da lista parou. Se acontecer sempre, o plano gratuito do Cloudflare pode estar no limite (veja o plano Workers Paid) ou a sessão do IMILE caiu.', 'err'); q('#tr-rf', raiz).classList.remove('gira'); return; } }
+      if (mostrarBarra) barra(c.progresso || null); else if (c.atualizando) nota.textContent = 'Atualizando a lista em segundo plano...';
+      if (tent < 150) setTimeout(() => carregar(tent + 1, false), 1000);
+      else { msg('A lista está demorando mais que o normal. Tente atualizar de novo em instantes.', 'err'); q('#tr-rf', raiz).classList.remove('gira'); }
     };
-    carregar(0);
-    // histórico do dia (só do dia; vive no robô e aparece para todos)
+    carregar(0, false);
+    q('#tr-rf', raiz).onclick = () => { if (!ok) return; mostrarBarra = true; ultProg = { em: 0, desde: Date.now() }; q('#tr-rf', raiz).classList.add('gira'); msg(''); carregar(0, true); };
+    // ---- histórico do dia (vive no robô e aparece para todos); enquanto há troca em andamento, pede o avanço de cada uma ----
     let ultimo = [], timer = null;
     const desenha = (itens) => {
       ultimo = itens; q('#tr-x', raiz).disabled = !itens.length;
-      q('#tr-h', raiz).innerHTML = itens.length ? `<div class="table-wrap"><table class="im-log"><thead><tr><th>Seller</th><th>Motorista atual</th><th>Horário</th><th>Status</th></tr></thead><tbody>${itens.map((e) => `<tr><td>${esc(e.seller)}</td><td>${esc(e.motorista)}</td><td>${hh(e.hora)}</td><td><span class="im-p im-${e.estado === 'concluido' ? 'SUCESSO' : e.estado === 'erro' ? 'ERRO' : 'PARCIAL'}">${esc(statusTxt(e))}</span>${e.estado === 'andamento' ? `<span class="im-mini" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${e.pct}"><i style="width:${e.pct}%"></i></span>` : ''}</td></tr>`).join('')}</tbody></table></div>` : '<p class="hint">Nenhuma troca hoje.</p>';
+      q('#tr-h', raiz).innerHTML = itens.length ? `<div class="table-wrap"><table class="im-log"><thead><tr><th>Seller / CEP / Endereço</th><th>Motorista atual</th><th>Horário</th><th>Status</th></tr></thead><tbody>${itens.map((e) => `<tr><td>${esc(e.seller)}</td><td>${esc(e.motorista)}</td><td>${hh(e.hora)}</td><td><span class="im-p im-${e.estado === 'concluido' ? 'SUCESSO' : e.estado === 'erro' ? 'ERRO' : 'PARCIAL'}">${esc(statusTxt(e))}</span>${e.estado === 'andamento' ? `<span class="im-mini" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${e.pct}"><i style="width:${e.pct}%"></i></span>` : ''}</td></tr>`).join('')}</tbody></table></div>` : '<p class="hint">Nenhuma troca hoje.</p>';
     };
     const atualiza = async () => {
       if (!ok || !vivo()) return;
       const r = await robo({ acao: 'hist' });
       if (r.ok) desenha(r.itens); else if (r.erro === 'ação') { q('#tr-h', raiz).innerHTML = '<p class="hint">Robô desatualizado: o histórico aparece depois de atualizá-lo.</p>'; }
       clearTimeout(timer);
-      timer = setTimeout(atualiza, r.ok && r.itens.some((e) => e.estado === 'andamento') ? 3000 : 30000);
+      const rodando = r.ok ? r.itens.filter((e) => e.estado === 'andamento') : [];
+      rodando.forEach((e) => { robo({ acao: 'avancar', id: e.id }); }); // cada troca avança em sua própria execução do robô (rápido e dentro do limite)
+      timer = setTimeout(atualiza, rodando.length ? 1500 : 30000);
     };
     if (ok) atualiza(); else q('#tr-h', raiz).innerHTML = '<p class="hint">Sem conexão com o robô.</p>';
-    q('#tr-x', raiz).onclick = () => baixarXlsx('HISTÓRICO', [['SELLER', 'MOTORISTA ATUAL', 'HORÁRIO', 'STATUS'], ...ultimo.map((e) => [e.seller, e.motorista, hh(e.hora), statusTxt(e)])], [34, 38, 12, 44], 'HISTORICO TROCAS ' + new Date().toLocaleDateString('pt-BR').replace(/\//g, '-') + '.xlsx');
-    // botão: 1º clique pede confirmação (sem ler nada), 2º clique envia ao robô
+    q('#tr-x', raiz).onclick = () => baixarXlsx('HISTÓRICO', [['SELLER / CEP / ENDEREÇO', 'MOTORISTA ATUAL', 'HORÁRIO', 'STATUS'], ...ultimo.map((e) => [e.seller, e.motorista, hh(e.hora), statusTxt(e)])], [44, 38, 12, 44], 'HISTORICO TROCAS ' + new Date().toLocaleDateString('pt-BR').replace(/\//g, '-') + '.xlsx');
+    // ---- botão: 1º clique pede confirmação (sem ler nada), 2º clique envia ao robô ----
     let armado = null, tarm = null;
     const desarma = () => { clearTimeout(tarm); armado = null; B.textContent = 'Trocar motorista'; B.classList.remove('im-conf'); };
-    q('#im-sf', raiz).onsubmit = async (e) => {
+    F.onsubmit = async (e) => {
       e.preventDefault();
-      const s = q('#tr-s', raiz).value.trim(), m = q('#tr-m', raiz).value.trim();
+      const s = inS.value.trim(), m = q('#tr-m', raiz).value.trim();
       if (!s || !m) return;
-      if (!armado || armado.s !== s || armado.m !== m) {
-        desarma(); armado = { s, m }; B.textContent = 'Confirmar troca'; B.classList.add('im-conf');
-        msg(`${s} → ${m}. Clique em "Confirmar troca" para passar todos os pacotes atribuídos desse seller.`);
+      if (!armado || armado.s !== s || armado.m !== m || armado.t !== tipo) {
+        desarma(); armado = { s, m, t: tipo }; B.textContent = 'Confirmar troca'; B.classList.add('im-conf');
+        msg(`${TIPOS[tipo].nome}: ${s} → ${m}. Clique em "Confirmar troca" para passar todos os pacotes atribuídos desse ${TIPOS[tipo].plural}.`);
         tarm = setTimeout(() => { desarma(); msg(''); }, 8000);
         return;
       }
       desarma(); B.disabled = true; msg('Enviando ao robô...');
-      const r = await robo({ acao: 'trocar', seller: s, motorista: m });
+      const r = await robo({ acao: 'trocar', tipo, alvo: s, seller: s, motorista: m });
       B.disabled = !ok;
       if (!r.ok) { msg(r.erro || 'Não consegui iniciar a troca.', 'err'); return; }
-      msg('Troca iniciada. Acompanhe no histórico; você já pode trocar outro seller.', 'ok');
-      q('#tr-s', raiz).value = ''; q('#tr-m', raiz).value = '';
+      msg('Troca iniciada. Acompanhe no histórico; você já pode trocar outra.', 'ok');
+      inS.value = ''; q('#tr-m', raiz).value = '';
       atualiza();
     };
   };
