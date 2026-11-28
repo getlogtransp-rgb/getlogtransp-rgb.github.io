@@ -8,6 +8,10 @@ window.GL_TEMA={btn:(cls)=>`<button type="button" class="${cls}" data-tema aria-
 document.addEventListener('click',e=>{if(!e.target.closest('[data-tema]'))return;ap(t==='dark'?'light':'dark');try{localStorage.setItem(K,t)}catch(e){}
 try{for(const f of document.querySelectorAll('iframe'))f.contentWindow.document.documentElement.dataset.theme=t}catch(e){}});
 addEventListener('storage',e=>{if(e.key===K)ap(e.newValue)});
+// Botão fixo no canto superior direito, em qualquer tela e tamanho (só na janela principal)
+if(top===self){const fx=document.createElement('style');fx.textContent='.tema-fixo{position:fixed;top:calc(10px + env(safe-area-inset-top,0px));right:calc(12px + env(safe-area-inset-right,0px));z-index:90;width:40px;height:40px;border-radius:12px;border:1px solid rgba(128,140,170,.35);background:rgba(255,255,255,.94);color:#0b1b3d;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0;box-shadow:0 2px 10px rgba(0,0,0,.25)}[data-theme=dark] .tema-fixo{background:rgba(20,30,55,.92);color:#fff}.tema-btn{display:none!important}';document.head.appendChild(fx);
+const mk=()=>{if(document.querySelector('.tema-fixo'))return;const d=document.createElement('div');d.innerHTML=window.GL_TEMA.btn('tema-fixo');document.body.appendChild(d.firstChild)};
+document.body?mk():document.addEventListener('DOMContentLoaded',mk)}
 })();
 
 try{if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}))}catch(e){}

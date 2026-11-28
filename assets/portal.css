@@ -512,3 +512,4 @@ body.side-hid .side-tg{left:16px;top:18px}
 @keyframes imgira{to{transform:rotate(360deg)}}
 @media (max-width:1180px){.im-linha.im-end{grid-template-columns:minmax(0,1fr)}}
 @media (prefers-reduced-motion:reduce){.im-rf.gira svg{animation:none}}
+.topbar>div:first-child{padding-right:52px}
