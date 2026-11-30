@@ -329,3 +329,10 @@ th,td{padding:9px 10px}.hide-m{display:none}.tks{grid-template-columns:1fr;paddi
 .hd-act .out svg{width:18px;height:18px;flex:none}
 .hd-act .lang{height:40px;padding:0 5px}.hd-act .lang button{height:30px;width:34px;border-radius:9px}
 @media (max-width:600px){.hd-act{gap:6px}.hd-act .out{padding:0 10px}.hd-act .out.ic,.hd-act .atu{width:40px;padding:0}}
+/* sem textos um sobre o outro: quando falta espaço, a linha de status desce */
+@media (max-width:1320px){.hd-row{flex-wrap:wrap;row-gap:10px}.hd-t{order:3;flex-basis:100%;flex-wrap:wrap;gap:8px}.hd-act{margin-left:auto}}
+.hd-t .upd{white-space:nowrap;flex:none}
+/* botão claro/escuro discreto */
+.tema-fixo{width:32px!important;height:32px!important;border-radius:10px!important;top:calc(8px + env(safe-area-inset-top,0px))!important;right:calc(10px + env(safe-area-inset-right,0px))!important;background:rgba(255,255,255,.14)!important;color:rgba(255,255,255,.85)!important;border:1px solid rgba(255,255,255,.18)!important;box-shadow:none!important;opacity:.75;transition:opacity .15s}
+.tema-fixo:hover{opacity:1}.tema-fixo svg{width:15px!important;height:15px!important}
+.hd .w{padding-right:52px}
