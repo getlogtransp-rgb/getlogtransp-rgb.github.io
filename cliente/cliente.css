@@ -347,3 +347,5 @@ th,td{padding:9px 10px}.hide-m{display:none}.tks{grid-template-columns:1fr;paddi
 .flt{z-index:400}
 .hd-t .upd{margin:0!important}
 @media (max-width:600px){.hd-row{flex-wrap:nowrap!important;gap:6px}.hd .chip-logo{padding:4px 6px}.hd .chip-logo img{height:22px!important}.hd-act{flex-wrap:nowrap!important;gap:4px;margin-left:auto}.hd-act .out,.hd-act .out.ic,.hd-act .atu{height:36px;min-height:36px;width:auto;min-width:36px;padding:0 8px;font-size:.8rem;border-radius:10px}.hd .w{padding-right:0!important}}
+@media (min-width:901px){.hd-row{flex-wrap:nowrap!important}.hd-t{flex:1 1 0!important;min-width:0;flex-wrap:nowrap!important;overflow:hidden}.hd-t .upd{min-width:0;overflow:hidden;text-overflow:ellipsis}.hd-t .upd.prx{flex:0 1 auto}.hd-act{flex:none;margin-left:auto}.hd .w{padding-right:0!important}}
+@media (min-width:901px) and (max-width:1250px){.hd-t .prx{display:none}.hd-act .lang{padding:0 3px}.hd-act .lang button{width:30px}}
