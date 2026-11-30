@@ -320,3 +320,12 @@ th,td{padding:9px 10px}.hide-m{display:none}.tks{grid-template-columns:1fr;paddi
 .hd .w{padding-right:60px}
 @media (min-width:601px){.wa{display:none}}
 @media (max-width:600px){.hd .w{padding-right:56px}}
+/* cabeçalho: todos os botões com a mesma altura, cantos e alinhamento */
+.hd-act{align-items:center;gap:10px}
+.hd-act .out,.hd-act .lang{height:40px;min-height:40px;box-sizing:border-box;border-radius:12px;line-height:1;margin:0}
+.hd-act .out{padding:0 16px;justify-content:center;gap:8px;font-size:.92rem;font-weight:700;transition:background .15s,transform .15s}
+.hd-act .out.ic{width:40px;padding:0}
+.hd-act .out:hover{background:rgba(255,255,255,.2)}.hd-act .wa-top:hover{background:#1ebe5b}
+.hd-act .out svg{width:18px;height:18px;flex:none}
+.hd-act .lang{height:40px;padding:0 5px}.hd-act .lang button{height:30px;width:34px;border-radius:9px}
+@media (max-width:600px){.hd-act{gap:6px}.hd-act .out{padding:0 10px}.hd-act .out.ic,.hd-act .atu{width:40px;padding:0}}
