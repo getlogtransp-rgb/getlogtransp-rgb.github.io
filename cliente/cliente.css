@@ -315,3 +315,8 @@ th,td{padding:9px 10px}.hide-m{display:none}.tks{grid-template-columns:1fr;paddi
 #tbl td:nth-child(13) .pz{display:-webkit-box;-webkit-line-clamp:2;line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:normal;max-width:100%;line-height:1.2}
 #tbl td:nth-child(11) .s{display:inline-block;max-width:100%;white-space:normal;line-height:1.2;text-align:center}
 .rcp{border:1px solid var(--line);background:#fff;border-radius:6px;padding:2px 8px;font-size:.72rem;font-weight:600;cursor:pointer}
+
+/* botão de tema fixo não cobre o Sair; WhatsApp flutuante só no celular (no topo já existe) */
+.hd .w{padding-right:60px}
+@media (min-width:601px){.wa{display:none}}
+@media (max-width:600px){.hd .w{padding-right:56px}}
