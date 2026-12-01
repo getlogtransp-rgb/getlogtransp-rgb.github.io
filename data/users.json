@@ -1454,6 +1454,21 @@
         "ct": "FnzGbS50IEQEY4lwOn4WTJFLCjYDDRzoaloQ8Y2TT41Z4ABjDoZJzgoSgXTJxiunW6fT3lYQm3ujeClSwvedvpa7uHZdWz9rbhBB3saJEpllz6Uqfq4C5PXYdmltQP6BPFpj4h3vG+9QBX0aWPLMBnbhJbvFlriMvEC4isMI+G8/fTGfZ/deZDeoYV4DsdJsv22HAJBSOYlHvGm2+gK+rk3bIJ1+dKlVqpeCXgUWOEQ="
       },
       "created": "2026-11-02T13:31:45.310Z"
+    },
+    {
+      "login": "maxwel.matias",
+      "role": "admin",
+      "active": true,
+      "salt": "tflkqxzR0SqczqSq9lq55Q==",
+      "iv": "CnLia8lgl0Ln29tk",
+      "key": "DGCC7KUiGP8qWePLhfG1F8d/CCAueh7rpcvAznBE042TjYe0ZFEXqb3dRaD0F6an",
+      "pwEm": "2026-12-01T15:52:40.673Z",
+      "ah": "bcea99a5642d2b392d2f4c92113d6d978bc2a4b065e95175bf1272343f0bfdb5",
+      "p": {
+        "iv": "dTBoPvV0pJN9sMlK",
+        "ct": "H3r0ju1a/2yZbKbYd8Bg29YgS6qMDUAz329N4yKtYBU6vXY9T4yq5znAuVxKAXHyNSsjIYUxjz08X22DmtigABluL9yld4GO3E0C8fn2qy4rFl7xvReZK+nsaOuMWMwUK02wcB5mwy8G1S8aJchZ5EwstzxgR2zhU4PYeQ=="
+      },
+      "created": "2026-12-01T15:52:40.706Z"
     }
   ],
   "senhaUrl": "https://script.google.com/macros/s/AKfycbwZzOY8Qo1q3uE_W6XEn8wwpDwZDv3wOSwbHOTBjT1MAW4FFhF70jGz7HVgXAJxvpasIg/exec"
