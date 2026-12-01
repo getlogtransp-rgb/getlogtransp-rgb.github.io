@@ -234,7 +234,7 @@ function loadF(reload,force){if(!LOADF||reload)LOADF=(async()=>{try{const j=awai
 document.addEventListener('click',e=>{const b=e.target.closest('[data-glref]');if(!b||b.disabled)return;b.disabled=true;b.textContent='Atualizando…';const fim=()=>{if(b.isConnected){b.disabled=false;b.textContent='↻ Atualizar'}};
 if(CUR==='forecast'){const s0=SIGF,g=GEN;loadF(true,true).then(()=>{if(!vivo(g))return;if(SIGF!==s0)VIEWS.forecast();else toast('Os dados já estão atualizados')}).finally(fim);return}
 REFRESH=true;GL_API.verificar().finally(fim)});
-const nm=m=>{m=String(m||'');const i=m.indexOf(' - ');return i>0?m.slice(i+3):m};
+const nm=m=>String(m||'').trim();
 const keyD=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 const today=()=>keyD(new Date());
 const lblD=k=>k.split('-').reverse().slice(0,2).join('/');
