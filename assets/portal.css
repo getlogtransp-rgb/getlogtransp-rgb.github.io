@@ -513,3 +513,14 @@ body.side-hid .side-tg{left:16px;top:18px}
 @media (max-width:1180px){.im-linha.im-end{grid-template-columns:minmax(0,1fr)}}
 @media (prefers-reduced-motion:reduce){.im-rf.gira svg{animation:none}}
 .topbar>div:first-child{padding-right:52px}
+/* Filtros mais leves e limpos (claro e escuro) */
+.filters{gap:8px}
+.filters select,.filters input,.msel summary{font-size:13.5px;font-weight:400;min-height:38px;padding:8px 12px;border:1px solid rgba(127,138,160,.28);border-radius:8px;background:var(--card,#fff);color:inherit;box-shadow:none}
+.filters select:focus,.filters input:focus,.msel[open] summary{outline:0;border-color:#1D4ED8;box-shadow:0 0 0 3px rgba(29,78,216,.12)}
+.msel summary{display:flex;align-items:center;justify-content:space-between;gap:8px;max-width:240px}
+.msel summary::after{float:none;margin:0;opacity:.6;font-size:11px}
+.msel-act{display:flex;gap:6px}
+.msel-box label{font-size:13.5px}
+[data-theme=dark] .msel summary,[data-theme=dark] .msel-box{background:#0F1729;color:#E7ECF6;border-color:#2E3B5C}
+[data-theme=dark] .filters select:focus,[data-theme=dark] .filters input:focus,[data-theme=dark] .msel[open] summary{border-color:#6C8CFF;box-shadow:0 0 0 3px rgba(108,140,255,.18)}
+@media(max-width:700px){.filters select,.filters input,.msel summary{font-size:16px;min-height:44px}}
