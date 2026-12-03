@@ -1459,14 +1459,14 @@
       "login": "maxwel.matias",
       "role": "admin",
       "active": true,
-      "salt": "tflkqxzR0SqczqSq9lq55Q==",
-      "iv": "CnLia8lgl0Ln29tk",
-      "key": "DGCC7KUiGP8qWePLhfG1F8d/CCAueh7rpcvAznBE042TjYe0ZFEXqb3dRaD0F6an",
-      "pwEm": "2026-12-01T15:52:40.673Z",
+      "salt": "p+poCasGz4fXUErvu1Tmpg==",
+      "iv": "So0Op1xtYqzV75KM",
+      "key": "KkyYmflL6LrG5zhGHDNS2VUW7s7M9vQJsGK76oYh9fqP3b/tgYcHfgigIBGfmjmv",
+      "pwEm": "2026-12-03T17:57:28.324Z",
       "ah": "bcea99a5642d2b392d2f4c92113d6d978bc2a4b065e95175bf1272343f0bfdb5",
       "p": {
-        "iv": "AxnNvwg75Ul4JDO8",
-        "ct": "4RHimYIHSvBAax8qaHSQQG30m9an2ftdLRC/C2b9hKimm+2ZB4cXOsFYzmopOhqTLH5SvZe2QijohYGd1jZo8tfkatjEZ52gpHZGmtklHaZXSDehvqNjm/gwNzi+kMXV+u8mfihr88FgJ/tmfTPzlCyYOH1SjFXk1tamxsonFNZvjXb5m0QM"
+        "iv": "dTBoPvV0pJN9sMlK",
+        "ct": "H3r0ju1a/2yZbKbYd8Bg29YgS6qMDUAz329N4yKtYBU6vXY9T4yq5znAuVxKAXHyNSsjIYUxjz08X22DmtigABluL9yld4GO3E0C8fn2qy4rFl7xvReZK+nsaOuMWMwUK02wcB5mwy8G1S8aJchZ5EwstzxgR2zhU4PYeQ=="
       },
       "created": "2026-12-01T15:52:40.706Z"
     }
