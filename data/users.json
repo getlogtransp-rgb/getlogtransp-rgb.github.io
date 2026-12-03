@@ -1456,21 +1456,6 @@
       "created": "2026-11-02T13:31:45.310Z"
     },
     {
-      "login": "maxwel.matias",
-      "role": "admin",
-      "active": true,
-      "salt": "p+poCasGz4fXUErvu1Tmpg==",
-      "iv": "So0Op1xtYqzV75KM",
-      "key": "KkyYmflL6LrG5zhGHDNS2VUW7s7M9vQJsGK76oYh9fqP3b/tgYcHfgigIBGfmjmv",
-      "pwEm": "2026-12-03T17:57:28.324Z",
-      "ah": "bcea99a5642d2b392d2f4c92113d6d978bc2a4b065e95175bf1272343f0bfdb5",
-      "p": {
-        "iv": "dTBoPvV0pJN9sMlK",
-        "ct": "H3r0ju1a/2yZbKbYd8Bg29YgS6qMDUAz329N4yKtYBU6vXY9T4yq5znAuVxKAXHyNSsjIYUxjz08X22DmtigABluL9yld4GO3E0C8fn2qy4rFl7xvReZK+nsaOuMWMwUK02wcB5mwy8G1S8aJchZ5EwstzxgR2zhU4PYeQ=="
-      },
-      "created": "2026-12-01T15:52:40.706Z"
-    },
-    {
       "login": "maxwell.matias",
       "role": "admin",
       "active": true,
